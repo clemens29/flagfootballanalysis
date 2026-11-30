@@ -1,0 +1,268 @@
+{
+ "fenster_s": 6,
+ "merkmale": [
+  "tiefe_ende_rel",
+  "seite_ende_rel",
+  "tiefe_max_rel",
+  "seite_max_rel",
+  "tiefe_3s_rel",
+  "seite_3s_rel",
+  "gerade",
+  "winkel_ende",
+  "winkel_2_6",
+  "t_vmax"
+ ],
+ "Offense": {
+  "merkmal": "t_vmax",
+  "schwelle": 2.5,
+  "links": {
+   "merkmal": "seite_3s_rel",
+   "schwelle": 0.13,
+   "links": {
+    "merkmal": "tiefe_3s_rel",
+    "schwelle": 0.459,
+    "links": {
+     "klasse": "zurück",
+     "anteil": 0.624,
+     "n": 44
+    },
+    "rechts": {
+     "merkmal": "tiefe_ende_rel",
+     "schwelle": 0.391,
+     "links": {
+      "klasse": "zurück",
+      "anteil": 0.694,
+      "n": 48
+     },
+     "rechts": {
+      "klasse": "zurück",
+      "anteil": 0.842,
+      "n": 291
+     }
+    }
+   },
+   "rechts": {
+    "merkmal": "seite_ende_rel",
+    "schwelle": 0.5,
+    "links": {
+     "merkmal": "winkel_ende",
+     "schwelle": 25.492,
+     "links": {
+      "klasse": "zurück",
+      "anteil": 0.608,
+      "n": 41
+     },
+     "rechts": {
+      "klasse": "zurück",
+      "anteil": 0.76,
+      "n": 44
+     }
+    },
+    "rechts": {
+     "klasse": "zurück",
+     "anteil": 0.501,
+     "n": 51
+    }
+   }
+  },
+  "rechts": {
+   "merkmal": "tiefe_3s_rel",
+   "schwelle": 0.655,
+   "links": {
+    "merkmal": "tiefe_max_rel",
+    "schwelle": 0.815,
+    "links": {
+     "merkmal": "gerade",
+     "schwelle": 0.778,
+     "links": {
+      "klasse": "seitlich",
+      "anteil": 0.371,
+      "n": 1020
+     },
+     "rechts": {
+      "klasse": "diagonal tief",
+      "anteil": 0.357,
+      "n": 1561
+     }
+    },
+    "rechts": {
+     "merkmal": "seite_max_rel",
+     "schwelle": 0.257,
+     "links": {
+      "klasse": "gerade tief",
+      "anteil": 0.42,
+      "n": 1749
+     },
+     "rechts": {
+      "klasse": "diagonal tief",
+      "anteil": 0.398,
+      "n": 1335
+     }
+    }
+   },
+   "rechts": {
+    "merkmal": "tiefe_3s_rel",
+    "schwelle": 0.766,
+    "links": {
+     "merkmal": "seite_3s_rel",
+     "schwelle": 0.092,
+     "links": {
+      "klasse": "zurück",
+      "anteil": 0.487,
+      "n": 531
+     },
+     "rechts": {
+      "klasse": "gerade tief",
+      "anteil": 0.283,
+      "n": 302
+     }
+    },
+    "rechts": {
+     "merkmal": "tiefe_max_rel",
+     "schwelle": 0.906,
+     "links": {
+      "klasse": "zurück",
+      "anteil": 0.95,
+      "n": 49
+     },
+     "rechts": {
+      "klasse": "zurück",
+      "anteil": 0.714,
+      "n": 54
+     }
+    }
+   }
+  }
+ },
+ "Defense": {
+  "merkmal": "t_vmax",
+  "schwelle": 4.5,
+  "links": {
+   "merkmal": "tiefe_3s_rel",
+   "schwelle": 0.469,
+   "links": {
+    "merkmal": "gerade",
+    "schwelle": 0.951,
+    "links": {
+     "merkmal": "tiefe_ende_rel",
+     "schwelle": 0.362,
+     "links": {
+      "klasse": "Underneath Zone",
+      "anteil": 0.545,
+      "n": 112
+     },
+     "rechts": {
+      "klasse": "Underneath Zone",
+      "anteil": 0.372,
+      "n": 270
+     }
+    },
+    "rechts": {
+     "merkmal": "seite_3s_rel",
+     "schwelle": 0.059,
+     "links": {
+      "klasse": "Man",
+      "anteil": 0.552,
+      "n": 45
+     },
+     "rechts": {
+      "klasse": "Man",
+      "anteil": 0.681,
+      "n": 41
+     }
+    }
+   },
+   "rechts": {
+    "merkmal": "gerade",
+    "schwelle": 0.891,
+    "links": {
+     "merkmal": "tiefe_3s_rel",
+     "schwelle": 0.587,
+     "links": {
+      "klasse": "Man",
+      "anteil": 0.416,
+      "n": 290
+     },
+     "rechts": {
+      "klasse": "Man",
+      "anteil": 0.607,
+      "n": 235
+     }
+    },
+    "rechts": {
+     "merkmal": "tiefe_3s_rel",
+     "schwelle": 0.558,
+     "links": {
+      "klasse": "Man",
+      "anteil": 0.604,
+      "n": 145
+     },
+     "rechts": {
+      "klasse": "Man",
+      "anteil": 0.741,
+      "n": 155
+     }
+    }
+   }
+  },
+  "rechts": {
+   "merkmal": "gerade",
+   "schwelle": 0.814,
+   "links": {
+    "merkmal": "tiefe_3s_rel",
+    "schwelle": 0.035,
+    "links": {
+     "klasse": "Underneath Zone",
+     "anteil": 0.705,
+     "n": 66
+    },
+    "rechts": {
+     "merkmal": "tiefe_ende_rel",
+     "schwelle": 0.352,
+     "links": {
+      "klasse": "Underneath Zone",
+      "anteil": 0.509,
+      "n": 385
+     },
+     "rechts": {
+      "klasse": "Deep Zone",
+      "anteil": 0.497,
+      "n": 278
+     }
+    }
+   },
+   "rechts": {
+    "merkmal": "gerade",
+    "schwelle": 0.935,
+    "links": {
+     "merkmal": "tiefe_max_rel",
+     "schwelle": 0.697,
+     "links": {
+      "klasse": "Deep Zone",
+      "anteil": 0.506,
+      "n": 214
+     },
+     "rechts": {
+      "klasse": "Deep Zone",
+      "anteil": 0.445,
+      "n": 449
+     }
+    },
+    "rechts": {
+     "merkmal": "seite_max_rel",
+     "schwelle": 0.049,
+     "links": {
+      "klasse": "Man",
+      "anteil": 0.593,
+      "n": 44
+     },
+     "rechts": {
+      "klasse": "Deep Zone",
+      "anteil": 0.413,
+      "n": 448
+     }
+    }
+   }
+  }
+ }
+}

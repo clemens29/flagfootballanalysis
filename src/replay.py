@@ -46,6 +46,14 @@ import numpy as np
 import pandas as pd
 
 from loader import load_fit, load_multiple, personal_max_speed
+try:                                   # Spielzug-Erkennung (optional)
+    from play_detector import analyse_session as _analyse_plays, ROUTE_COLORS
+except Exception as _e:                # noqa: BLE001
+    _analyse_plays, ROUTE_COLORS = None, {}
+    warnings.warn(f"play_detector nicht verfügbar – Replay ohne Spielzüge ({_e})")
+
+# Ordner, in deren Sessions Spielzüge erkannt werden (Gametime = letzte Stunde)
+PLAY_FOLDERS = ("trainingMonarchs",)
 from sprint_detector import (detect_sprints, detect_accelerations,
                              accel_summary, sprint_summary,
                              ZONE_BOUNDARIES_PCT, ACCEL_HIGH_MS2)
@@ -147,6 +155,18 @@ def session_payload(path: str, v_max: float, label: str) -> dict:
         for r in spr.itertuples()
     ] if not spr.empty else []
 
+    # Spielzüge (nur für Sessions aus PLAY_FOLDERS)
+    plays, role = [], None
+    if _analyse_plays and os.path.basename(os.path.dirname(path)) in PLAY_FOLDERS:
+        with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pdata, _ = _analyse_plays(path)
+        e0 = pd.Timestamp(t0).timestamp()
+        role = pdata["role"]
+        plays = [[round(p["ts_snap"] - e0, 1), round(p["ts_end"] - e0, 1), p["nr"], p["route"],
+                  p["stabilitaet"], p["peak_kmh"]]
+                 for p in pdata["plays"]]
+
     def r1(a):
         return [None if not np.isfinite(v) else round(float(v), 1) for v in a]
 
@@ -168,6 +188,9 @@ def session_payload(path: str, v_max: float, label: str) -> dict:
         "spr": df["is_sprint"].astype(int).tolist(),
         "accels": accels,
         "sprints": sprints,
+        "name": os.path.splitext(os.path.basename(path))[0],
+        "role": role,
+        "plays": plays,
     }
 
 
@@ -289,6 +312,7 @@ def build_replay(files, out_file, v_max, embed_tiles=False):
         "zones": ZONES,
         "zoneBounds": [ZONE_BOUNDARIES_PCT[z][0] for z in ZONES],
         "accelHigh": ACCEL_HIGH_MS2,
+        "routeColors": ROUTE_COLORS,
         "sessions": sessions,
     }
     if tiles is not None:
@@ -360,6 +384,10 @@ footer{background:var(--panel);border:1px solid var(--line);border-radius:12px;p
 .overlay .sep{width:1px;height:20px;background:var(--line);margin:0 2px}
 #angle{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted);min-width:150px}
 #mapNote{position:absolute;left:10px;bottom:40px;font-size:12px;color:#ffd27a;display:none}
+.evtabs{display:flex;gap:4px;padding:4px 4px 2px}
+.evtabs button{flex:1;padding:4px 6px;font-size:13px}
+.pdot{width:10px;height:10px;border-radius:50%;flex:none;border:1px solid #111}
+#events .ev.cur{background:var(--panel2);outline:1px solid var(--accent)}
 #rec.recording{background:var(--hot);border-color:var(--hot);color:#fff}
 #field{cursor:grab}
 /* Vollbild (CSS – klappt auch dort, wo die Fullscreen-API fehlt, z.B. iPhone) */
@@ -401,6 +429,9 @@ body.fs #mapNote{bottom:80px}
       <button data-preset="last60">Letzte 60 min</button>
       <button data-preset="last30">Letzte 30 min</button>
     </div>
+    <div class="group"><span class="lbl">Spielzüge</span>
+      <button id="playsOnly" title="Beim Abspielen nur die erkannten Spielzüge zeigen (Zeit dazwischen wird übersprungen)">Nur Spielzüge</button>
+    </div>
     <div class="grow"></div>
     <div class="group"><span class="lbl">Spur</span>
       <button data-trail="10">10 s</button>
@@ -417,6 +448,7 @@ body.fs #mapNote{bottom:80px}
         <button id="fsBtn" title="Vollbild – mit 1 Finger verschieben, mit 2 Fingern zoomen und drehen">⛶ Vollbild</button>
         <button id="followBtn" title="Karte läuft mit dem Spieler mit">Folgen</button>
         <button id="mapBtn" class="on" title="Satellitenbild ein/aus">Satellit</button>
+        <button id="routesBtn" class="on" title="Erkannte Spielzüge im Intervall als Routen einblenden">Routen</button>
         <span class="sep"></span>
         <button id="orAuto" class="on" title="Feld-Längsachse horizontal (Ausrichtung des Platzes)">Feld</button>
         <button id="orNorth" title="Norden oben – zum Überprüfen der Drehung">Norden oben</button>
@@ -443,6 +475,7 @@ body.fs #mapNote{bottom:80px}
         <div><span class="big" id="speed">0.0</span><span class="unit">km/h</span></div>
         <div class="row" style="margin-top:8px"><span>Herzfrequenz</span><span id="hr">–</span></div>
         <div class="row"><span>Beschleunigung</span><span id="acc">–</span></div>
+        <div class="row"><span>Spielzug</span><span id="curPlay">–</span></div>
       </div>
       <div class="card">
         <div class="hint" style="margin-bottom:8px">Im Intervall bis jetzt</div>
@@ -454,7 +487,8 @@ body.fs #mapNote{bottom:80px}
         </div>
       </div>
       <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0;padding:6px">
-        <div class="hint" style="padding:6px 6px 2px">Antritte im Intervall · Klick springt hin</div>
+        <div class="evtabs"><button id="evPlays">Spielzüge</button><button id="evAcc">Antritte</button></div>
+        <div class="hint" id="evHint" style="padding:6px 6px 2px">Antritte im Intervall · Klick springt hin</div>
         <div id="events"></div>
       </div>
     </aside>
@@ -498,6 +532,8 @@ let mapOn = true, northUp = false;
 // Ansicht: Zoom/Verschiebung (Anzeige-Meter) per Geste, "Folgen" zentriert auf den Spieler
 let zoom = 1, panX = 0, panY = 0, follow = false;
 let lastSc = 1, lastCx = 0, lastCy = 0;   // zuletzt gezeichnete Skalierung / Mitte
+let evMode = "accels", routesOn = true, playsOnly = false;
+const RC = DATA.routeColors || {};
 const tiles = new Map(); let tileFails = 0, tileOk = 0, drawPending = false;
 
 // ---------- Hilfen ----------
@@ -533,6 +569,7 @@ function loadSession(k){
   let saved=null; try{ saved=localStorage.getItem(rotKey()); }catch(e){}
   rot = saved!==null && !isNaN(+saved) ? +saved : S.ang;
   northUp=false; syncOrientButtons();
+  evMode = (S.plays&&S.plays.length) ? "plays" : "accels"; syncEvTabs();
   setInterval_(0, S.t[S.t.length-1]);
   // Gametime: bei Trainings > 75 min standardmäßig die letzte Stunde
   if (S.t[S.t.length-1] > 75*60) preset("last60");
@@ -561,8 +598,35 @@ function computeView(){
 }
 
 // ---------- Ereignisliste ----------
+function syncEvTabs(){
+  const has=!!(S&&S.plays&&S.plays.length);
+  $("evPlays").disabled=!has; $("evPlays").textContent=has?`Spielzüge (${S.plays.length})`:"Spielzüge –";
+  $("evPlays").classList.toggle("on",evMode==="plays"); $("evAcc").classList.toggle("on",evMode==="accels");
+  $("evHint").textContent = evMode==="plays"
+    ? (S.role?S.role+" · ":"")+"Klick spielt den Spielzug in 1× ab (4 s davor/danach)"
+    : "Antritte im Intervall · Klick springt hin";
+  $("playsOnly").disabled=!has; $("routesBtn").disabled=!has;
+}
+function playAt(t){ return (S.plays||[]).find(p=>t>=p[0]-0.5 && t<=p[1]+0.5); }
+function playPlay(p){
+  setPlaying(false);
+  setInterval_(Math.max(0,p[0]-4), p[1]+4);
+  const b=document.querySelector('[data-rate="1"]'); if(b) b.click();
+  cur=t0; setPlaying(true);
+}
 function buildEvents(){
   const box=$("events"); box.innerHTML="";
+  if(evMode==="plays"){
+    for(const p of S.plays){
+      const d=document.createElement("div"); d.className="ev"; d.dataset.t=p[0]; d.dataset.nr=p[2];
+      d.innerHTML=`<span class="pdot" style="background:${RC[p[3]]||"#ccc"}"></span><span>#${p[2]} ${fmtClock(p[0])}</span>`+
+        `<span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Stabilität ${Math.round(p[4]*100)} %">${p[3]}${p[4]>=0.9?"":" ?"}</span>`+
+        `<span style="margin-left:auto;font-weight:600;white-space:nowrap">${p[5].toFixed(0)} km/h</span>`;
+      d.onclick=()=>playPlay(p);
+      box.appendChild(d);
+    }
+    return;
+  }
   const ev=S.accels.filter(a=>a[1]>=t0 && a[0]<=t1);
   if(!ev.length){ box.innerHTML='<div class="hint" style="padding:6px">Keine Antritte im Intervall.</div>'; return; }
   for(const a of ev){
@@ -614,6 +678,30 @@ function drawField(ctx,W,H,hud){
     else ctx.lineTo(p[0],p[1]);
   }
   ctx.stroke();
+
+  // Erkannte Spielzüge im Intervall als Routen (Farbe = Routentyp)
+  if(routesOn && S.plays){
+    const fs=Math.round(Math.max(11*(W/1000+.6), 11*dpr));
+    for(const p of S.plays){
+      if(p[1]<t0 || p[0]>t1) continue;
+      const a=idxAt(p[0]), b=idxAt(p[1]); if(S.x[a]==null) continue;
+      const active = cur>=p[0]-0.5 && cur<=p[1]+0.5;
+      ctx.globalAlpha = active?1:.8; ctx.lineCap="round"; ctx.lineJoin="round";
+      for(const pass of [0,1]){
+        ctx.strokeStyle = pass? (RC[p[3]]||"#ccc") : "rgba(0,0,0,.6)";
+        ctx.lineWidth = Math.max(2.4*dpr, W/450) + (pass?0:2.5);
+        ctx.beginPath(); let st=false;
+        for(let i=a;i<=b;i++){ if(S.x[i]==null) continue; const q=P(S.x[i],S.y[i]); if(!st){ctx.moveTo(q[0],q[1]);st=true;} else ctx.lineTo(q[0],q[1]); }
+        ctx.stroke();
+      }
+      const q=P(S.x[a],S.y[a]), r=Math.max(4*dpr, W/260);
+      ctx.fillStyle=RC[p[3]]||"#ccc"; ctx.strokeStyle="#111"; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(q[0],q[1],r,0,7); ctx.fill(); ctx.stroke();
+      if(sc>4){ ctx.font=`600 ${fs}px system-ui`; ctx.fillStyle="#fff"; ctx.strokeStyle="rgba(0,0,0,.7)"; ctx.lineWidth=3;
+        ctx.strokeText("#"+p[2], q[0]+r+3, q[1]-r); ctx.fillText("#"+p[2], q[0]+r+3, q[1]-r); }
+    }
+    ctx.globalAlpha=1;
+  }
 
   // Spur bis jetzt, nach Speed eingefärbt
   const ts = trail>0 ? Math.max(t0,cur-trail) : t0;
@@ -756,6 +844,9 @@ function drawTimeline(){
   tctx.globalAlpha=1;
   // Antritte
   for(const a of S.accels){ tctx.fillStyle=a[5]?"#ff4d3d":"#ff9a8f"; tctx.fillRect(X(a[0]),0,Math.max(1.5,devicePixelRatio),6*devicePixelRatio); }
+  // Spielzüge (Farbe = Route)
+  for(const p of (S.plays||[])){ tctx.fillStyle=RC[p[3]]||"#ccc";
+    tctx.fillRect(X(p[0]),7*devicePixelRatio,Math.max(2*devicePixelRatio,X(p[1])-X(p[0])),7*devicePixelRatio); }
   // Intervallgrenzen + Playhead
   tctx.fillStyle="#ffcc33"; tctx.fillRect(X(t0)-1,0,2,H); tctx.fillRect(X(t1)-1,0,2,H);
   tctx.fillStyle="#fff"; tctx.fillRect(X(cur)-1.5,0,3,H);
@@ -777,6 +868,8 @@ function updatePanel(){
   const i=st.i; const a = i>0 && S.seg[i]===S.seg[i-1] ? (S.v[i]-S.v[i-1])/((S.t[i]-S.t[i-1])||1) : 0;
   $("acc").textContent=`${a.toFixed(1)} m/s²`;
   $("clockSmall").textContent=`${S.date} · ${fmtClock(cur)}`;
+  { const p=playAt(cur); $("curPlay").textContent = p ? `#${p[2]} · ${p[3]} · ${Math.round(p[4]*100)} % stabil` : "–";
+    for(const d of $("events").children){ if(d.dataset.nr!==undefined) d.classList.toggle("cur", !!p && +d.dataset.nr===p[2]); } }
   $("clock").textContent=`${fmtClock(cur)}  ·  ${fmtDur(cur-t0)} / ${fmtDur(t1-t0)}`;
 
   // Intervall-Statistik bis jetzt
@@ -811,6 +904,11 @@ function tick(ts){
     cur+= (ts-lastFrame)/1000*rate;
     // Aufzeichnungslücken überspringen
     const i=idxAt(cur); if(i+1<S.t.length && S.seg[i+1]!==S.seg[i] && cur>S.t[i]+1) cur=S.t[i+1];
+    // „Nur Spielzüge“: Zeit zwischen den Spielzügen überspringen (3 s Vorlauf/Nachlauf)
+    if(playsOnly && S.plays && S.plays.length && !S.plays.some(p=>cur>=p[0]-3 && cur<=p[1]+3)){
+      const nx=S.plays.find(p=>p[0]-3>cur && p[0]-3<t1);
+      if(nx) cur=nx[0]-3; else { cur=t1; }
+    }
     if(cur>=t1){ cur=t1; draw(); setPlaying(false); if(recorder) stopRec(); return; }
   }
   lastFrame=ts; draw(); requestAnimationFrame(tick);
@@ -869,6 +967,12 @@ $("rot90").onclick=()=>setRot(rot+90*D2R);
 $("rotReset").onclick=()=>{ try{ localStorage.removeItem(rotKey()); }catch(e){} rot=S.ang;
   zoom=1; panX=0; panY=0; follow=false; syncFollow(); syncOrientButtons(); computeView(); draw(); };
 $("play").onclick=()=>setPlaying(!playing);
+$("routesBtn").onclick=()=>{ routesOn=!routesOn; $("routesBtn").classList.toggle("on",routesOn); draw(); };
+$("playsOnly").onclick=()=>{ playsOnly=!playsOnly; $("playsOnly").classList.toggle("on",playsOnly);
+  if(playsOnly && S.plays && S.plays.length && !S.plays.some(p=>cur>=p[0]-3&&cur<=p[1]+3)){
+    const nx=S.plays.find(p=>p[0]-3>cur && p[0]<t1); if(nx){ cur=nx[0]-3; draw(); } } };
+$("evPlays").onclick=()=>{ evMode="plays"; syncEvTabs(); buildEvents(); draw(); };
+$("evAcc").onclick=()=>{ evMode="accels"; syncEvTabs(); buildEvents(); draw(); };
 $("rec").onclick=()=>recorder?stopRec():startRec();
 document.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{
   rate=+b.dataset.rate; document.querySelectorAll("[data-rate]").forEach(x=>x.classList.toggle("on",x===b)); });
@@ -979,6 +1083,15 @@ window.addEventListener("resize",resize);
 
 loadSession(DATA.sessions.length-1); sel.value=DATA.sessions.length-1;
 resize();
+// Sprungziel aus plays.html: replay.html#play=<session>/<nr>
+function openFromHash(){
+  const m=/^#play=([^/]+)\/(\d+)$/.exec(decodeURIComponent(location.hash||""));
+  if(!m) return;
+  const k=DATA.sessions.findIndex(s=>s.name===m[1]); if(k<0) return;
+  if(DATA.sessions[k]!==S){ loadSession(k); sel.value=k; }
+  const p=(S.plays||[]).find(p=>p[2]===+m[2]); if(p) playPlay(p);
+}
+openFromHash(); window.addEventListener("hashchange",openFromHash);
 </script>
 </body>
 </html>

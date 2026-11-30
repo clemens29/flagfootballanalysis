@@ -97,6 +97,16 @@ python src/replay.py data/trainingMonarchs/26-10-29.fit
 
 Bedienung: Timeline **ziehen** = Intervall wählen, **klicken** = springen, Leertaste = Play/Pause, ←/→ = ±5 s.
 
+## 1 Hz vs. 10 Hz (`src/nfl_reference.py`)
+
+Prüft, wie stark die 1-Hz-Abtastung der Garmin-Uhr die Laufdaten verfälscht. Referenz ist das 10-Hz-Tracking aus dem NFL Big Data Bowl 2027 (Kaggle; WR, TE, CB, Safeties). Jeder Spielzug (Snap → Play-Ende) wird in 10 Hz ausgewertet und zusätzlich auf 1 Hz heruntergerechnet. Verglichen werden Distanz, Top-Speed, Peak-Beschleunigung und Antritte (≥ 2 / 3 m/s², wie in `sprint_detector.py`).
+
+```bash
+python src/nfl_reference.py "C:/Users/Anwender/Downloads/nfl-big-data-bowl-2027/nfl-big-data-bowl-2027"
+```
+
+Ausgabe in `output/nfl_reference/`: `vergleich.csv` (Übersicht), `plays_10hz_vs_1hz.csv` (pro Play), `abtastrate_10hz_vs_1hz.png`, `beispiel_plays/` (10 Beispiel-Plays mit Laufweg, Speed und Beschleunigung). Laufzeit ca. 30 s, ~3 GB RAM.
+
 ## Installation
 
 ```bash
@@ -150,9 +160,9 @@ OpenStreetMap-Kacheln werden bei lokal geöffneten HTML-Dateien (`file://`) bloc
 
 ```bash
 # Windows (PowerShell)
-$env:ARCGIS_API_KEY = "dein-key"
+$env:ARCGIS_API_KEY = "key"
 # Linux / macOS
-export ARCGIS_API_KEY="dein-key"
+export ARCGIS_API_KEY="key"
 ```
 
 Ohne Key wird die Karte trotzdem erzeugt, aber ohne Hintergrundbild (nur Routen und Marker).
