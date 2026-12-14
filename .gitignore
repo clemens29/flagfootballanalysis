@@ -12,6 +12,9 @@ data/
 # Generierte Ausgaben (Karten, Plots)
 output/
 
+# pptx
+presentation/
+
 # OS
 .DS_Store
 

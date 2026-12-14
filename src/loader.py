@@ -33,7 +33,7 @@ SEMICIRCLE_TO_DEG = 180.0 / (2 ** 31)
 
 # Glättungsfenster für Speed (Sekunden, da 1 Hz Abtastrate)
 # 5 oder 3 Sekunden = guter Kompromiss zwischen Reaktivität und Rauschen
-SMOOTH_WINDOW = 3
+SMOOTH_WINDOW = 1
 
 # Minimale GPS-Genauigkeit: Punkte mit mehr als X Metern Abweichung
 # zum Vorpunkt werden als Ausreißer markiert (ca. 50 km/h Sprung = Fehler)
@@ -307,6 +307,89 @@ def personal_max_speed(df_all: pd.DataFrame) -> float:
     #print(f"  → Empfehlung Sprint-Basis: {v_p999:.2f} m/s")
     
     return v_p999
+
+# ============================================================
+# TCX-Daten laden
+# ============================================================
+
+import xml.etree.ElementTree as ET
+
+TCX_NS = {"t": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"}
+TCX_MAX_GAP_S = 10.0   # Lücken größer als das werden nicht interpoliert
+
+def load_tcx(filepath: str,
+             trim_start_min: float = 0.0,
+             trim_end_min: float = 0.0) -> pd.DataFrame:
+    """
+    Lädt eine .tcx Datei, die nur Zeit + Herzfrequenz enthält (kein GPS/Speed),
+    und gibt denselben Spaltensatz wie load_fit() zurück.
+    HF wird auf ein 1-Hz-Raster interpoliert, damit mehrere Spieler
+    direkt über timestamp vergleichbar sind.
+    """
+    root = ET.parse(filepath).getroot()
+    rows = []
+    for tp in root.iterfind(".//t:Trackpoint", TCX_NS):
+        t  = tp.find("t:Time", TCX_NS)
+        hr = tp.find("t:HeartRateBpm/t:Value", TCX_NS)
+        if t is None or hr is None:
+            continue
+        rows.append((t.text, float(hr.text)))
+    if not rows:
+        raise ValueError(f"Keine Trackpoints mit Herzfrequenz in {filepath}.")
+
+    raw = pd.DataFrame(rows, columns=["timestamp", "heart_rate"])
+    # +01:00 -> UTC, dann tz entfernen (wie fitparse: naive UTC)
+    raw["timestamp"] = pd.to_datetime(raw["timestamp"], utc=True).dt.tz_convert(None)
+    raw = (raw.sort_values("timestamp")
+              .drop_duplicates("timestamp")
+              .reset_index(drop=True))
+
+    # Trimmen
+    t0 = raw["timestamp"].min() + pd.Timedelta(minutes=trim_start_min)
+    t1 = raw["timestamp"].max() - pd.Timedelta(minutes=trim_end_min)
+    raw = raw[(raw["timestamp"] >= t0) & (raw["timestamp"] <= t1)].reset_index(drop=True)
+
+    # 1-Hz-Raster, lineare Interpolation in der Zeit
+    ts   = raw["timestamp"].to_numpy()
+    grid = pd.date_range(raw["timestamp"].min().ceil("s"),
+                         raw["timestamp"].max().floor("s"), freq="1s")
+    ser  = raw.set_index("timestamp")["heart_rate"]
+    hr   = (ser.reindex(ser.index.union(grid))
+               .interpolate(method="time")
+               .reindex(grid))
+
+    # Rasterpunkte in großen Lücken verwerfen (Abstand der Nachbar-Messungen)
+    idx  = np.searchsorted(ts, grid.to_numpy())
+    idx  = np.clip(idx, 1, len(ts) - 1)
+    span = (ts[idx] - ts[idx - 1]) / np.timedelta64(1, "s")
+    hr[span > TCX_MAX_GAP_S] = np.nan
+    hr = hr.dropna()
+
+    df = pd.DataFrame({"timestamp": hr.index, "heart_rate": hr.to_numpy()})
+    gap = df["timestamp"].diff().dt.total_seconds() > MAX_GAP_S
+    df["segment_id"] = gap.cumsum().astype(int)
+    df["dt_s"] = 1.0
+    for c in ("lat", "lon", "speed_raw", "speed_smooth", "distance"):
+        df[c] = np.nan
+    df["gps_valid"] = False
+    df["source_file"] = os.path.basename(filepath)
+
+    n_gaps = int(df["segment_id"].max())
+    print(f"  {os.path.basename(filepath)}: nur Herzfrequenz, "
+          f"{len(raw)} Messpunkte -> {len(df)} s @1 Hz, {n_gaps} Lücke(n) > {TCX_MAX_GAP_S:g}s")
+
+    return df[["timestamp", "dt_s", "segment_id", "lat", "lon", "gps_valid",
+               "speed_raw", "speed_smooth", "heart_rate", "distance", "source_file"]]
+
+
+def load_any(filepath: str, **kw) -> pd.DataFrame:
+    """FIT oder TCX laden, je nach Endung."""
+    ext = os.path.splitext(filepath)[1].lower()
+    if ext == ".fit":
+        return load_fit(filepath, **kw)
+    if ext == ".tcx":
+        return load_tcx(filepath, **kw)
+    raise ValueError(f"Unbekanntes Format: {ext}")
 
 
 # ============================================================
