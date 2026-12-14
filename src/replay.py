@@ -174,7 +174,7 @@ def session_payload(path: str, v_max: float, label: str) -> dict:
         "label": label,
         "date": start_local.strftime("%d.%m.%Y"),
         "startSod": int(start_sod),
-         "epoch0": float(pd.Timestamp(t0).timestamp()),
+        "epoch0": float(pd.Timestamp(t0).timestamp()),
         "lat0": lat0,
         "lon0": lon0,
         "ang": round(ang, 4),
