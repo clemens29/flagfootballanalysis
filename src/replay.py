@@ -174,6 +174,7 @@ def session_payload(path: str, v_max: float, label: str) -> dict:
         "label": label,
         "date": start_local.strftime("%d.%m.%Y"),
         "startSod": int(start_sod),
+         "epoch0": float(pd.Timestamp(t0).timestamp()),
         "lat0": lat0,
         "lon0": lon0,
         "ang": round(ang, 4),
@@ -432,6 +433,14 @@ body.fs #mapNote{bottom:80px}
     <div class="group"><span class="lbl">Spielzüge</span>
       <button id="playsOnly" title="Beim Abspielen nur die erkannten Spielzüge zeigen (Zeit dazwischen wird übersprungen)">Nur Spielzüge</button>
     </div>
+    <div class="group"><span class="lbl">Vergleich</span>
+      <select id="sess2"><option value="-1">– kein 2. Spieler –</option></select>
+      <select id="align2" title="Wie die Zeitachsen übereinanderliegen">
+        <option value="end">Ende bündig</option>
+        <option value="start">Start bündig</option>
+        <option value="clock">Uhrzeit (nur gleicher Tag)</option>
+      </select>
+    </div>
     <div class="grow"></div>
     <div class="group"><span class="lbl">Spur</span>
       <button data-trail="10">10 s</button>
@@ -476,6 +485,7 @@ body.fs #mapNote{bottom:80px}
         <div class="row" style="margin-top:8px"><span>Herzfrequenz</span><span id="hr">–</span></div>
         <div class="row"><span>Beschleunigung</span><span id="acc">–</span></div>
         <div class="row"><span>Spielzug</span><span id="curPlay">–</span></div>
+        <div class="row" id="p2row" style="display:none"><span id="p2name">Spieler 2</span><span id="p2v">–</span></div>
       </div>
       <div class="card">
         <div class="hint" style="margin-bottom:8px">Im Intervall bis jetzt</div>
@@ -535,6 +545,31 @@ let lastSc = 1, lastCx = 0, lastCy = 0;   // zuletzt gezeichnete Skalierung / Mi
 let evMode = "accels", routesOn = true, playsOnly = false;
 const RC = DATA.routeColors || {};
 const tiles = new Map(); let tileFails = 0, tileOk = 0, drawPending = false;
+let S2=null, off2=0, dx2=0, dy2=0;     // 2. Spieler, Zeitversatz, Positionsversatz (Meter)
+function idxIn(X,t){ const a=X.t; let lo=0, hi=a.length-1;
+  if(t<=a[0]) return 0; if(t>=a[hi]) return hi;
+  while(hi-lo>1){ const m=(lo+hi)>>1; if(a[m]<=t) lo=m; else hi=m; } return lo; }
+function state2(t){                       // Spieler 2 zur Zeit t von Spieler 1
+  if(!S2) return null;
+  const u=t+off2; if(u<S2.t[0]||u>S2.t[S2.t.length-1]) return null;
+  const i=idxIn(S2,u); if(S2.x[i]==null) return null;
+  let j=Math.min(i+1,S2.t.length-1); if(S2.x[j]==null||S2.seg[i]!==S2.seg[j]) j=i;
+  const f=j>i?(u-S2.t[i])/(S2.t[j]-S2.t[i]||1):0;
+  return {x:lerp(S2.x[i],S2.x[j],f)+dx2, y:lerp(S2.y[i],S2.y[j],f)+dy2, v:lerp(S2.v[i],S2.v[j],f), hr:S2.hr[i]};
+}
+function syncP2(){
+  const k=+$("sess2").value;
+  S2 = (k>=0 && DATA.sessions[k]!==S) ? DATA.sessions[k] : null;
+  if(S2){
+    const m=$("align2").value, e1=S.t[S.t.length-1], e2=S2.t[S2.t.length-1];
+    off2 = m==="end" ? e2-e1 : m==="clock" ? S.epoch0-S2.epoch0 : 0;
+    // Positionen von Spieler 2 in den lokalen Rahmen von Spieler 1 verschieben (gleicher Platz vorausgesetzt)
+    dx2=(S2.lon0-S.lon0)*Math.cos(S.lat0*Math.PI/180)*111320;
+    dy2=(S2.lat0-S.lat0)*110540;
+    $("p2name").textContent=S2.name;
+  }
+  if(S && view){ computeView(); draw(); }
+}
 
 // ---------- Hilfen ----------
 function fmtClock(sec){ const s=Math.round(S.startSod+sec);
@@ -569,7 +604,7 @@ function loadSession(k){
   let saved=null; try{ saved=localStorage.getItem(rotKey()); }catch(e){}
   rot = saved!==null && !isNaN(+saved) ? +saved : S.ang;
   northUp=false; syncOrientButtons();
-  evMode = (S.plays&&S.plays.length) ? "plays" : "accels"; syncEvTabs();
+  evMode = (S.plays&&S.plays.length) ? "plays" : "accels"; syncEvTabs(); syncP2();
   setInterval_(0, S.t[S.t.length-1]);
   // Gametime: bei Trainings > 75 min standardmäßig die letzte Stunde
   if (S.t[S.t.length-1] > 75*60) preset("last60");
@@ -591,6 +626,8 @@ function disp(x,y){ const r=-curRot(), c=Math.cos(r), s=Math.sin(r); return [x*c
 function computeView(){
   const i0=idxAt(t0), i1=idxAt(t1); const xs=[], ys=[];
   for(let i=i0;i<=i1;i++){ if(S.x[i]!=null){ const d=disp(S.x[i],S.y[i]); xs.push(d[0]); ys.push(d[1]); } }
+  if(S2){ const a=idxIn(S2,t0+off2), b=idxIn(S2,t1+off2);
+  for(let i=a;i<=b;i++){ if(S2.x[i]!=null){ const d=disp(S2.x[i]+dx2,S2.y[i]+dy2); xs.push(d[0]); ys.push(d[1]); } } }
   if(!xs.length){ view={cx:0,cy:0,w:50,h:30}; return; }
   const q=(a,p)=>{ const s=[...a].sort((m,n)=>m-n); return s[Math.floor((s.length-1)*p)]; };
   const x0=q(xs,.005), x1=q(xs,.995), y0=q(ys,.005), y1=q(ys,.995);
@@ -733,6 +770,28 @@ function drawField(ctx,W,H,hud){
     ctx.fill(); ctx.stroke();
   }
 
+  // Spieler 2 (Vergleich): Spur + Punkt
+  if(S2){
+    const tsA = trail>0 ? Math.max(t0,cur-trail) : t0;
+    ctx.lineCap="round"; ctx.lineJoin="round";
+    for(const pass of [0,1]){
+      ctx.strokeStyle = pass ? "#4dd0e1" : "rgba(0,0,0,.55)";
+      ctx.lineWidth = Math.max(3,W/260,3.2*dpr) + (pass?0:2.5);
+      ctx.beginPath(); let pen2=false;
+      for(let tt=tsA; tt<=cur; tt+=1){
+        const q=state2(tt); if(!q){ pen2=false; continue; }
+        const pp=P(q.x,q.y); if(!pen2){ ctx.moveTo(pp[0],pp[1]); pen2=true; } else ctx.lineTo(pp[0],pp[1]);
+      }
+      const qn=state2(cur); if(qn&&pen2){ const pp=P(qn.x,qn.y); ctx.lineTo(pp[0],pp[1]); }
+      ctx.stroke();
+    }
+    const q2=state2(cur);
+    if(q2){ const pp=P(q2.x,q2.y), r=Math.max(6,W/120,8*dpr);
+      ctx.fillStyle="rgba(77,208,225,.25)"; ctx.beginPath(); ctx.arc(pp[0],pp[1],r*2.2,0,7); ctx.fill();
+      ctx.fillStyle="#4dd0e1"; ctx.strokeStyle="#111"; ctx.lineWidth=Math.max(2,1.5*dpr);
+      ctx.beginPath(); ctx.arc(pp[0],pp[1],r,0,7); ctx.fill(); ctx.stroke(); }
+  }
+
   // Aktuelle Position
   if(now.x!=null && !isNaN(now.x)){
     const [px,py]=P(now.x,now.y), r=Math.max(6,W/120,8*dpr);
@@ -867,6 +926,8 @@ function updatePanel(){
   ze.textContent=ZONE_NAMES[z]||z; ze.style.background=ZONE_COLORS[zi];
   const i=st.i; const a = i>0 && S.seg[i]===S.seg[i-1] ? (S.v[i]-S.v[i-1])/((S.t[i]-S.t[i-1])||1) : 0;
   $("acc").textContent=`${a.toFixed(1)} m/s²`;
+  { const q=state2(cur); $("p2row").style.display=S2?"flex":"none";
+  if(S2) $("p2v").textContent = q ? `${(q.v*3.6).toFixed(1)} km/h · ${q.hr??"–"} bpm` : "außerhalb"; }
   $("clockSmall").textContent=`${S.date} · ${fmtClock(cur)}`;
   { const p=playAt(cur); $("curPlay").textContent = p ? `#${p[2]} · ${p[3]} · ${Math.round(p[4]*100)} % stabil` : "–";
     for(const d of $("events").children){ if(d.dataset.nr!==undefined) d.classList.toggle("cur", !!p && +d.dataset.nr===p[2]); } }
@@ -1079,6 +1140,10 @@ $("fsSeek").addEventListener("input",e=>{ seeking=true; cur=t0+(t1-t0)*(+e.targe
 const sel=$("sess");
 DATA.sessions.forEach((s,k)=>{ const o=document.createElement("option"); o.value=k; o.textContent=`${s.label}  (${s.date})`; sel.appendChild(o); });
 sel.onchange=()=>{ setPlaying(false); loadSession(+sel.value); };
+const sel2=$("sess2");
+DATA.sessions.forEach((s,k)=>{ const o=document.createElement("option"); o.value=k;
+  o.textContent=`${s.name} (${s.date}${s.role?" · "+s.role:""})`; sel2.appendChild(o); });
+sel2.onchange=syncP2; $("align2").onchange=syncP2;
 window.addEventListener("resize",resize);
 
 loadSession(DATA.sessions.length-1); sel.value=DATA.sessions.length-1;
